@@ -29,8 +29,8 @@ one's verification passes.
   but polished in execution — considered typography, clear state
   feedback (connecting/live/ended/error), no dead ends.
 - Security properties that hold even though there is no user login:
-  link unguessability, single-use viewer tokens, server-side timers,
-  no client-trusted state.
+  link unguessability, at-most-one-live-viewer per session, server-side
+  timers, no client-trusted state.
 
 ## Non-goals (explicitly out of BETA scope)
 
@@ -42,10 +42,16 @@ one's verification passes.
 - Session recording, analytics/dashboards, user accounts/OAuth, an SFU
   (LiveKit/Jitsi/mediasoup — unnecessary for 1:1), a mobile app.
 - A JS framework or build step for the frontend.
+- **Viewer-side age/consent verification** — deliberately deferred by
+  Paulo for this BETA (not an oversight; confirmed during brainstorming).
+  No age-gate or consent step ships on the viewer page. Revisit before
+  any launch beyond clients Paulo is personally vetting himself.
 
 ## Anti-goals (would make this a failure even if it "works")
 
-- A viewer re-using or guessing another viewer's link.
+- A *different* viewer guessing or being handed someone else's link —
+  reconnection by the same client to their own still-active session is
+  allowed by design (see Link-gating rule 3) and is not this.
 - A session that keeps running, or a client that keeps watching, past
   its paid minutes because the cutoff trusted the browser instead of
   the server.
@@ -207,15 +213,39 @@ That's wrong and is settled here: there are **two independent clocks**.
   hard cutoff — not to link validity. `LINK_OPEN_TTL_MIN` is a new,
   separate `.env` value for the other clock.
 - A viewer who opens the link but whose WebRTC connection never reaches
-  `connected` hasn't started burning paid time — single-use consumption
-  of the token (gating rule 3) still happens at validate/join, but the
-  billing clock is independent of it.
+  `connected` hasn't started burning paid time — the billing clock is
+  independent of link validation, as above.
+
+## Reconnect behavior (settled: Paulo wants reconnect honored)
+
+The original "single-use viewer token" rule was too strict: a dropped
+connection (wifi switch, reload, flaky mobile network) is a normal
+occurrence, not an edge case, and a client shouldn't lose paid time to
+it. Settled design:
+
+- The signaling layer (Phase 6's `Map<session_id, {performer?, viewer?}>`)
+  already allows only one live viewer slot per session — that's the
+  real enforcement point, not the token.
+- The same viewer JWT may be presented again to reconnect to its own
+  session as long as `sessions.status === 'active'` (session not yet
+  ended) and `LINK_OPEN_TTL_MIN` hasn't elapsed. It is rejected (403)
+  once the session has ended, been revoked, or the link TTL expired.
+- `join_tokens.consumed_at` now marks *first bind* (useful for logging/
+  auditing "when did this client first connect"), not a hard one-shot
+  gate — rejection on reuse is driven by session status, not by
+  whether `consumed_at` is set.
+- Traded-off consequence, accepted knowingly: if a client shares their
+  link with someone else while their own session is still active and
+  they've disconnected, that second person could take the open viewer
+  slot instead of the original client reconnecting. Bounded by there
+  only ever being one slot and the link's short TTL — not eliminated.
+  Worth knowing, not worth solving for in BETA.
 
 ## Link-gating rules (non-negotiable, all five hold at once)
 
 1. Unguessable: UUID/random in the URL.
-2. Short TTL: JWT `exp = now + minutes_total + grace` (grace configurable, e.g. 2 min).
-3. Single-use (viewer): first join sets `join_tokens.consumed_at`; a second join is a 403.
+2. Short TTL for the link itself: JWT `exp = now + LINK_OPEN_TTL_MIN` (see Billing clock above) — independent of session minutes.
+3. At-most-one-live-viewer, reconnect-while-active: see Reconnect behavior above — not a strict single-use gate.
 4. Session-bound: the token names a `session_id`; only a session in `active` status admits anyone.
 5. Server-side close: a server timer ends the room and drops peers — the client's own clock is never trusted.
 
@@ -231,7 +261,7 @@ That's wrong and is settled here: there are **two independent clocks**.
 | Video | Native WebRTC P2P (1:1 needs no SFU) | Lowest latency, zero media cost |
 | TURN | coturn (apt) | Mandatory fallback for symmetric NAT (~15% of users) |
 | HTTPS/WSS | Caddy (reverse proxy + automatic Let's Encrypt) | ~10 lines of config, auto-renewal |
-| Payment | InfinitePay (PIX, zero fee) + manual fallback | Free integration, webhook support, chosen specifically to sidestep Stripe/Mercado Pago's adult-content restrictions (policy risk still needs confirming — see Constraints) |
+| Payment | InfinitePay (PIX, zero fee) + manual fallback | Free integration, webhook support, chosen specifically to sidestep Stripe/Mercado Pago's adult-content restrictions (policy risk still needs confirming — see Constraints). **No InfinitePay merchant account exists yet** — opening one and clearing content-policy review takes real lead time; start that process before Phase 10b's window arrives, not during it. |
 | Hosting | Oracle Cloud Always Free — 1 ARM VM (Ampere A1) | 10 TB/month egress free, always on |
 | Editor | VS Code + ESLint, Prettier, REST Client, SQLite Viewer | Consistent tooling from day one |
 | Logs | pino (bundled with Fastify), `session_id` on every relevant line | Minimal but real observability |
