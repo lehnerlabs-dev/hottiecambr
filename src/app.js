@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 import adminRoutes from './routes/admin.js'
+import sessionRoutes from './routes/session.js'
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')
 
@@ -22,6 +23,12 @@ export function buildApp(opts = {}) {
     jwtSecret: opts.jwtSecret,
     baseUrl: opts.baseUrl,
     linkOpenTtlMin: opts.linkOpenTtlMin,
+  })
+
+  app.register(sessionRoutes, {
+    prefix: '/session',
+    db: opts.db,
+    jwtSecret: opts.jwtSecret,
   })
 
   app.get('/health', async () => ({ ok: true }))
