@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
+import adminRoutes from './routes/admin.js'
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')
 
@@ -13,6 +14,15 @@ export function buildApp(opts = {}) {
   const app = Fastify({ logger: opts.logger ?? false })
 
   app.register(fastifyStatic, { root: publicDir })
+
+  app.register(adminRoutes, {
+    prefix: '/admin',
+    db: opts.db,
+    adminToken: opts.adminToken,
+    jwtSecret: opts.jwtSecret,
+    baseUrl: opts.baseUrl,
+    linkOpenTtlMin: opts.linkOpenTtlMin,
+  })
 
   app.get('/health', async () => ({ ok: true }))
 
