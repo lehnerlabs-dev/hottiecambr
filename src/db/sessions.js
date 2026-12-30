@@ -19,7 +19,7 @@ function toSession(row) {
  */
 export function createSession(db, { orderId, minutesTotal }) {
   const id = nanoid()
-  const createdAt = Date.now()
+  const createdAt = Math.floor(Date.now() / 1000)
   db.prepare(
     `INSERT INTO sessions (id, order_id, status, created_at, started_at, ended_at, minutes_total, minutes_used)
      VALUES (?, ?, 'pending', ?, NULL, NULL, ?, 0)`
@@ -33,9 +33,11 @@ export function getSession(db, id) {
 
 /**
  * Sets status = 'active'. Does not touch started_at.
+ * Defense in depth: never revives a session that has already ended — the
+ * route layer (admin.js) is the primary guard and returns 409 for that case.
  */
 export function activateSession(db, id) {
-  db.prepare(`UPDATE sessions SET status = 'active' WHERE id = ?`).run(id)
+  db.prepare(`UPDATE sessions SET status = 'active' WHERE id = ? AND status != 'ended'`).run(id)
 }
 
 /**

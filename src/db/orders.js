@@ -17,7 +17,7 @@ function toOrder(row) {
  */
 export function createOrder(db, { pspId, amountCents }) {
   const id = nanoid()
-  const createdAt = Date.now()
+  const createdAt = Math.floor(Date.now() / 1000)
   db.prepare(
     `INSERT INTO orders (id, psp_id, amount_cents, status, created_at, paid_at)
      VALUES (?, ?, ?, 'pending', ?, NULL)`

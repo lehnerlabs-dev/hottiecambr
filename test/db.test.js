@@ -25,6 +25,13 @@ test('createSession then getSession round-trips, starts pending', () => {
   assert.equal(getSession(db, session.id).id, session.id)
 })
 
+test('createSession stores created_at in seconds, not milliseconds', () => {
+  const db = freshDb()
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const session = createSession(db, { orderId: null, minutesTotal: 15 })
+  assert.ok(Math.abs(session.createdAt - nowSeconds) < 5, `expected ~${nowSeconds}, got ${session.createdAt}`)
+})
+
 test('activateSession sets status active without touching started_at', () => {
   const db = freshDb()
   const session = createSession(db, { orderId: null, minutesTotal: 15 })
@@ -71,4 +78,19 @@ test('createOrder then markOrderPaid round-trips', () => {
   const updated = getOrder(db, order.id)
   assert.equal(updated.status, 'paid')
   assert.equal(updated.paidAt, 42)
+})
+
+test('createOrder stores created_at in seconds, not milliseconds', () => {
+  const db = freshDb()
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const order = createOrder(db, { pspId: null, amountCents: 5000 })
+  assert.ok(Math.abs(order.createdAt - nowSeconds) < 5, `expected ~${nowSeconds}, got ${order.createdAt}`)
+})
+
+test('activateSession does not revive an already-ended session (defense in depth)', () => {
+  const db = freshDb()
+  const session = createSession(db, { orderId: null, minutesTotal: 15 })
+  endSession(db, session.id, 12345)
+  activateSession(db, session.id)
+  assert.equal(getSession(db, session.id).status, 'ended')
 })
